@@ -112,7 +112,9 @@ is_type_specifier(token_kind kind)
 {
     return kind == TOKEN_INT ||
         kind == TOKEN_LONG ||
-        kind == TOKEN_VOID;
+        kind == TOKEN_VOID ||
+        kind == TOKEN_UNSIGNED ||
+        kind == TOKEN_SIGNED;
 }
 
 static bool
@@ -218,6 +220,7 @@ constant(void)
     errno = 0;
     char *end = nullptr;
     uint64_t value = strtoll(tok.start, &end, 10);
+
     if (errno == ERANGE || value > INT64_MAX) {
         error(&tok, "Literal is too large to represent as int or long");
         value = INT64_MAX;
@@ -701,7 +704,7 @@ parse_declaration_specs(void)
         .tok = parser.current
     };
 
-    int n_void = 0, n_int = 0, n_long = 0;
+    int n_void = 0, n_int = 0, n_long = 0, n_signed = 0, n_unsigned = 0;
     bool saw_sc = false;
 
     while (is_declaration_start(parser.current.kind)) {
@@ -718,6 +721,12 @@ parse_declaration_specs(void)
             case TOKEN_VOID:
                 n_void++;
                 break;
+            case TOKEN_SIGNED:
+                n_signed++;
+                break;
+            case TOKEN_UNSIGNED:
+                n_unsigned++;
+                break;
             default:
                 if (saw_sc)
                     error(&tok,
@@ -727,17 +736,20 @@ parse_declaration_specs(void)
         }
     }
 
-    if (n_void == 1 && n_int == 0 && n_long == 0)
+    int n_specs = n_void + n_int + n_long + n_signed + n_unsigned;
+
+    if (n_specs == 0) {
+        error(&specs.tok, "Expected type specifier");
+        specs.ty = type_int();
+    } else if (n_void > 1 || n_int > 1 || n_long > 1 || n_signed + n_unsigned > 1 || (n_void && n_specs > 1)) {
+        error(&specs.tok, "Invalid combination of type specifiers");
+        specs.ty = type_int();
+    } else if (n_void) {
         specs.ty = type_void();
-    else if (n_long == 1 && n_int <= 1 && n_void == 0)
-        specs.ty = type_long();
-    else if (n_int == 1 && n_long == 0 && n_void == 0)
-        specs.ty = type_int();
-    else {
-        error(&specs.tok, n_void + n_int + n_long == 0 
-                ? "Expected type specifier"
-                : "Invalid combination of type specifiers");
-        specs.ty = type_int();
+    } else if (n_long) {
+        specs.ty = n_unsigned ? type_ulong() : type_long();
+    } else {
+        specs.ty = n_unsigned ? type_uint() : type_int();
     }
 
     return specs;

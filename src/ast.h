@@ -19,8 +19,7 @@ typedef struct symbol_t symbol_t;
  */
 
 typedef enum {
-    EXPR_INT_CONSTANT,
-    EXPR_LONG_CONSTANT,
+    EXPR_CONSTANT,
     EXPR_IDENTIFIER,
     EXPR_UNARY,
     EXPR_BINARY,
@@ -42,7 +41,7 @@ struct ast_expr_t {
     bool is_lvalue;
 
     union {
-        int64_t constant_value;
+        uint64_t constant_value;
 
         struct {
             token_t name;

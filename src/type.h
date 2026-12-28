@@ -10,7 +10,9 @@ typedef struct type_t type_t;
 typedef enum {
     TYPE_VOID,
     TYPE_INT,
+    TYPE_UINT,
     TYPE_LONG,
+    TYPE_ULONG,
     TYPE_FUNCTION
 } type_kind;
 
@@ -28,7 +30,9 @@ struct type_t {
 
 type_t *type_void(void);
 type_t *type_int(void);
+type_t *type_uint(void);
 type_t *type_long(void);
+type_t *type_ulong(void);
 type_t *type_function(
     type_t *return_ty,
     vector params,
@@ -39,7 +43,9 @@ size_t type_align(const type_t *ty);
 
 bool type_is_void(const type_t *ty);
 bool type_is_int(const type_t *ty);
+bool type_is_uint(const type_t *ty);
 bool type_is_long(const type_t *ty);
+bool type_is_ulong(const type_t *ty);
 
 bool type_is_function(const type_t *ty);
 bool type_is_object(const type_t *ty);
