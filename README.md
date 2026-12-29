@@ -40,7 +40,7 @@ make
 
 ## Tests
 
-Tests are taken from "Writing a C Compiler" test suite.
+Tests are taken from "Writing a C Compiler" [test suite](https://github.com/nlsandler/write_a_c_compiler).
 Tests that should fail have `fail` prefix.
 Tests that should pass have their expected return code prefix.
 
