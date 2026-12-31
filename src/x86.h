@@ -38,7 +38,11 @@ typedef enum {
     X(COND_G,  "g")     \
     X(COND_GE, "ge")    \
     X(COND_L,  "l")     \
-    X(COND_LE, "le")
+    X(COND_LE, "le")    \
+    X(COND_A,  "a")     \
+    X(COND_AE, "ae")    \
+    X(COND_B,  "b")     \
+    X(COND_BE, "be")
 
 typedef enum {
 #define X(name, suffix) name,
@@ -59,7 +63,8 @@ typedef enum {
     X(ASM_BINARY_OR,   "or")    \
     X(ASM_BINARY_XOR,  "xor")   \
     X(ASM_BINARY_SAL,  "sal")   \
-    X(ASM_BINARY_SAR,  "sar")
+    X(ASM_BINARY_SAR,  "sar")   \
+    X(ASM_BINARY_SHR,  "shr")
 
 typedef enum {
 #define X(name, name_str) name,
@@ -103,9 +108,11 @@ typedef struct {
 typedef enum {
     ASM_INSTR_MOV,
     ASM_INSTR_MOVSX,
+    ASM_INSTR_MOVZX,
     ASM_INSTR_UNARY,
     ASM_INSTR_BINARY,
     ASM_INSTR_CMP,
+    ASM_INSTR_DIV,
     ASM_INSTR_IDIV,
     ASM_INSTR_CDQ,
     ASM_INSTR_JMP,
@@ -126,7 +133,7 @@ struct asm_instr_t {
     asm_size size;
 
     union {
-        /* ASM_INSTR_MOV and ASM_INSTR_MOVSX */
+        /* ASM_INSTR_MOV, ASM_INSTR_MOVSX and AMS_INSTR_MOVZX*/
         struct {
             asm_operand_t src;
             asm_operand_t dst;
@@ -149,9 +156,10 @@ struct asm_instr_t {
             asm_operand_t dst;
         } cmp;
 
+        // ASM_INSTR_DIV and ASM_INSTR_IDIV
         struct {
             asm_operand_t divisor;
-        } idiv;
+        } div;
 
         struct {
             ir_label_t target;

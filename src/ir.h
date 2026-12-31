@@ -16,7 +16,7 @@ typedef struct {
     type_t *ty;
 
     union {
-        int64_t constant;
+        uint64_t constant;
         uint32_t pseudo;  
         symbol_t *sym;    // Static values
     };
@@ -61,6 +61,13 @@ typedef enum {
 } ir_binary_op;
 
 typedef enum {
+    IR_CAST_NOP,
+    IR_CAST_SEXT,
+    IR_CAST_ZEXT,
+    IR_CAST_TRUNC
+} ir_cast_op;
+
+typedef enum {
     IR_INSTR_RETURN,
     IR_INSTR_UNARY,
     IR_INSTR_BINARY,
@@ -102,6 +109,7 @@ struct ir_instr_t {
         } copy;
 
         struct {
+            ir_cast_op op;
             ir_value_t src;
             ir_value_t dst;
         } cast;

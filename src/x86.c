@@ -55,17 +55,13 @@ convert_binary_op(ir_binary_op op)
             return ASM_BINARY_OR;
         case IR_BINARY_BIT_XOR:
             return ASM_BINARY_XOR;
-        case IR_BINARY_SHL:
-            return ASM_BINARY_SAL;
-        case IR_BINARY_SHR:
-            return ASM_BINARY_SAR;
         default:
             (void)0;
     }
 }
 
 static asm_cond
-convert_cond(ir_binary_op op)
+convert_cond(ir_binary_op op, bool is_signed)
 {
     switch (op) {
         case IR_BINARY_EQ:
@@ -73,13 +69,13 @@ convert_cond(ir_binary_op op)
         case IR_BINARY_NE:
             return COND_NE;
         case IR_BINARY_LT:
-            return COND_L;
+            return is_signed ? COND_L : COND_B;
         case IR_BINARY_LE:
-            return COND_LE;
+            return is_signed ? COND_LE : COND_BE;
         case IR_BINARY_GT:
-            return COND_G;
+            return is_signed ? COND_G : COND_A;
         case IR_BINARY_GE:
-            return COND_GE;
+            return is_signed ? COND_GE : COND_AE;
         default:
             (void)0;
     }
@@ -186,6 +182,14 @@ emit_movsx(asm_operand_t src, asm_operand_t dst)
 }
 
 static void
+emit_movzx(asm_operand_t src, asm_operand_t dst)
+{
+    asm_instr_t *instr = instr_new(ASM_INSTR_MOVZX, ASM_QUADWORD);
+    instr->mov.src = src;
+    instr->mov.dst = dst;
+}
+
+static void
 emit_unary(asm_size size, asm_unary_op op, asm_operand_t dst)
 {
     asm_instr_t *instr = instr_new(ASM_INSTR_UNARY, size);
@@ -216,10 +220,17 @@ emit_cmp(asm_size size, asm_operand_t src, asm_operand_t dst)
 }
 
 static void
+emit_div(asm_size size, asm_operand_t divisor)
+{
+    asm_instr_t *instr = instr_new(ASM_INSTR_DIV, size);
+    instr->div.divisor = divisor;
+}
+
+static void
 emit_idiv(asm_size size, asm_operand_t divisor)
 {
     asm_instr_t *instr = instr_new(ASM_INSTR_IDIV, size);
-    instr->idiv.divisor = divisor;
+    instr->div.divisor = divisor;
 }
 
 /* Sign extends %ax into %dx:%ax */
@@ -315,17 +326,22 @@ lower_binary(ir_instr_t *instr)
     switch (op) {
         case IR_BINARY_DIV:
         case IR_BINARY_REM: {
-            // idiv divides sign extended %dx:%ax (from cdq)
-            // the quotient goes to %ax and remainder goes to $dx
-            // mov lhs, %eax
-            // cdq
-            // idiv rhs
-            // mov %ax/%dx, dst
+            // Divident is %dx:%ax, quotient goes to %ax, remainder to %dx
+            //  signed: cdq/cdo sign-extends %ax into %dx, then idiv
+            //  unsigned: %dx = 0, then div
             asm_size size = size_of(lhs.ty);
             asm_reg result = op == IR_BINARY_DIV ? REG_AX : REG_DX;
+
             emit_mov(size, operand_from_value(lhs), operand_reg(REG_AX));
-            emit_cdq(size);
-            emit_idiv(size, operand_from_value(rhs));
+
+            if (type_is_signed(lhs.ty)) {
+                emit_cdq(size);
+                emit_idiv(size, operand_from_value(rhs));
+            } else {
+                emit_mov(size, operand_imm(0), operand_reg(REG_DX));
+                emit_div(size, operand_from_value(rhs));
+            }
+
             emit_mov(size, operand_reg(result), operand_from_value(dst));
             break;
         }
@@ -337,19 +353,22 @@ lower_binary(ir_instr_t *instr)
         case IR_BINARY_GE:
             // cmp rhs, lhs
             // mov $0, dst
-            // setCC dst
+            // setCC dst (signed: l, le, g, ge, unsigned: a, ae, b, be)
             emit_cmp(
                     size_of(lhs.ty),
                     operand_from_value(rhs),
                     operand_from_value(lhs));
             emit_mov(size_of(dst.ty), operand_imm(0), operand_from_value(dst));
-            emit_setcc(convert_cond(op), operand_from_value(dst));
+            emit_setcc(convert_cond(op, type_is_signed(lhs.ty)), operand_from_value(dst));
             return;
         case IR_BINARY_SHL:
         case IR_BINARY_SHR: {
             // The shift count may be immediate or %cl
             asm_size size = size_of(dst.ty);
-            asm_binary_op binop = convert_binary_op(op);
+            asm_binary_op binop =
+                op == IR_BINARY_SHL    ? ASM_BINARY_SAL :
+                type_is_signed(lhs.ty) ? ASM_BINARY_SAR :
+                                         ASM_BINARY_SHR;
 
             emit_mov(size, operand_from_value(lhs), operand_from_value(dst));
 
@@ -383,15 +402,21 @@ lower_binary(ir_instr_t *instr)
 static void
 lower_cast(ir_instr_t *instr)
 {
-    ir_value_t src = instr->cast.src;
-    ir_value_t dst = instr->cast.dst;
+    asm_operand_t src = operand_from_value(instr->cast.src);
+    asm_operand_t dst = operand_from_value(instr->cast.dst);
 
-    if (type_size(dst.ty) > type_size(src.ty)) {
-        // int -> long
-        emit_movsx(operand_from_value(src), operand_from_value(dst));
-    } else {
-        // long -> int
-        emit_mov(ASM_LONGWORD, operand_from_value(src), operand_from_value(dst));
+    switch (instr->cast.op) {
+        case IR_CAST_SEXT:
+            emit_movsx(src, dst);
+            break;
+        case IR_CAST_ZEXT:
+            emit_movzx(src, dst);
+            break;
+        case IR_CAST_TRUNC:
+            emit_mov(ASM_LONGWORD, src, dst);
+            break;
+        case IR_CAST_NOP:
+            (void)0;
     }
 }
 
@@ -580,6 +605,7 @@ assign_stack_slots(asm_function_t *fn)
         switch (instr->kind) {
             case ASM_INSTR_MOV:
             case ASM_INSTR_MOVSX:
+            case ASM_INSTR_MOVZX:
                 replace_pseudo(&instr->mov.src);
                 replace_pseudo(&instr->mov.dst);
                 break;
@@ -594,8 +620,9 @@ assign_stack_slots(asm_function_t *fn)
                 replace_pseudo(&instr->cmp.src);
                 replace_pseudo(&instr->cmp.dst);
                 break;
+            case ASM_INSTR_DIV:
             case ASM_INSTR_IDIV:
-                replace_pseudo(&instr->idiv.divisor);
+                replace_pseudo(&instr->div.divisor);
                 break;
             case ASM_INSTR_SETCC:
                 replace_pseudo(&instr->setcc.dst);
@@ -677,6 +704,22 @@ fixup_movsx(asm_instr_t *instr)
 }
 
 static void
+fixup_movzx(asm_instr_t *instr)
+{
+    asm_operand_t src = instr->mov.src;
+    asm_operand_t dst = instr->mov.dst;
+
+    if (dst.kind == OPERAND_REG) {
+        emit_mov(ASM_LONGWORD, src, dst);
+        return;
+    }
+
+    asm_operand_t r11 = operand_reg(REG_R11);
+    emit_mov(ASM_LONGWORD, src, r11);
+    emit_mov(ASM_QUADWORD, r11, dst);
+}
+
+static void
 fixup_binary(asm_instr_t *instr)
 {
     asm_size size = instr->size;
@@ -710,18 +753,18 @@ fixup_binary(asm_instr_t *instr)
 }
 
 static void
-fixup_idiv(asm_instr_t *instr)
+fixup_div(asm_instr_t *instr)
 {
     asm_size size = instr->size;
-    asm_operand_t divisor = instr->idiv.divisor;
+    asm_operand_t divisor = instr->div.divisor;
     
-    // Can't idiv $imm
+    // Can't div $imm
     if (divisor.kind == OPERAND_IMM) {
-        emit_mov(instr->size, instr->idiv.divisor, operand_reg(REG_R10));
-        divisor = operand_reg(REG_R10);
+        emit_mov(instr->size, instr->div.divisor, operand_reg(REG_R10));
+        instr->div.divisor = operand_reg(REG_R10);
     }
 
-    emit_idiv(size, divisor);
+    LIST_APPEND(&x86.fn->instrs, instr);
 }
 
 static void
@@ -772,11 +815,15 @@ fixup_instr(asm_instr_t *instr)
         case ASM_INSTR_MOVSX:
             fixup_movsx(instr);
             break;
+        case ASM_INSTR_MOVZX:
+            fixup_movzx(instr);
+            break;
         case ASM_INSTR_BINARY:
             fixup_binary(instr);
             break;
+        case ASM_INSTR_DIV:
         case ASM_INSTR_IDIV:
-            fixup_idiv(instr);
+            fixup_div(instr);
             break;
         case ASM_INSTR_CMP:
             fixup_cmp(instr);
@@ -932,7 +979,7 @@ write_instr(asm_instr_t *instr, FILE *out)
             asm_operand_t src = instr->binary.src;
 
             bool count_in_reg =
-                (op == ASM_BINARY_SAL || op == ASM_BINARY_SAR) &&
+                (op == ASM_BINARY_SAL || op == ASM_BINARY_SAR || op == ASM_BINARY_SHR) &&
                 src.kind == OPERAND_REG;
             
             fprintf(out, "\t%s%c ", binary_names[op], size_suffix(size));
@@ -947,9 +994,12 @@ write_instr(asm_instr_t *instr, FILE *out)
             fprintf(out, ", ");
             write_operand(instr->cmp.dst, size, out);
             break;
+        case ASM_INSTR_DIV:
         case ASM_INSTR_IDIV:
-            fprintf(out, "\tidiv%c ", size_suffix(size));
-            write_operand(instr->idiv.divisor, size, out);
+            fprintf(out, "\t%s%c ",
+                    instr->kind == ASM_INSTR_DIV ? "div" : "idiv",
+                    size_suffix(size));
+            write_operand(instr->div.divisor, size, out);
             break;
         case ASM_INSTR_CDQ:
             fprintf(out, size == ASM_QUADWORD ? "\tcqo" : "\tcdq");

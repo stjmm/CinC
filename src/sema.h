@@ -27,7 +27,7 @@ struct symbol_t {
 
     storage_duration sd;
     init_kind init;
-    int64_t init_value;
+    uint64_t init_value;
     bool defined;
 
     symbol_t *next;
