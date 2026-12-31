@@ -235,7 +235,7 @@ constant(void)
     if (is_unsigned)
         ty = (!is_long && value <= UINT32_MAX) ? type_uint() : type_ulong();
     else
-        ty = (!is_long && value <= UINT32_MAX) ? type_int() : type_long();
+        ty = (!is_long && value <= INT32_MAX) ? type_int() : type_long();
 
     ast_expr_t *expr = ast_expr_new(EXPR_CONSTANT, tok);
     expr->constant_value = value;
