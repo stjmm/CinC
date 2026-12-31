@@ -4,6 +4,7 @@
 #include "base/vector.h"
 
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct type_t type_t;
 
@@ -28,6 +29,8 @@ struct type_t {
     };
 };
 
+uint64_t constant_convert(uint64_t value, const type_t *to);
+
 type_t *type_void(void);
 type_t *type_int(void);
 type_t *type_uint(void);
@@ -47,6 +50,7 @@ bool type_is_uint(const type_t *ty);
 bool type_is_long(const type_t *ty);
 bool type_is_ulong(const type_t *ty);
 
+bool type_is_signed(const type_t *ty);
 bool type_is_function(const type_t *ty);
 bool type_is_object(const type_t *ty);
 bool type_is_integer(const type_t *ty);

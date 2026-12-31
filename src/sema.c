@@ -126,28 +126,17 @@ symbol_new(ast_decl_t *decl)
  * Expression analysis
  */
 
-static int64_t
-constant_convert(int64_t value, type_t *ty)
-{
-    if (type_is_int(ty))
-        return (int32_t)value;
-
-    return value;
-}
-
-static bool
-eval_constant(ast_expr_t *expr, int64_t *out_value)
+static bool eval_constant(ast_expr_t *expr, uint64_t *out_value)
 {
     if (!expr)
         return false;
 
     switch (expr->kind) {
-        case EXPR_INT_CONSTANT:
-        case EXPR_LONG_CONSTANT:
+        case EXPR_CONSTANT:
             *out_value = expr->constant_value;
             return true;
         case EXPR_CAST: {
-            int64_t value;
+            uint64_t value;
 
             if (!type_is_integer(expr->ty) ||
                     !eval_constant(expr->cast.operand, &value)) {
@@ -158,7 +147,7 @@ eval_constant(ast_expr_t *expr, int64_t *out_value)
             return true;
         }
         case EXPR_UNARY: {
-            int64_t value;
+            uint64_t value;
 
             if (!eval_constant(expr->unary.operand, &value))
                 return false;
@@ -167,7 +156,7 @@ eval_constant(ast_expr_t *expr, int64_t *out_value)
                 case TOKEN_PLUS:
                     break;
                 case TOKEN_MINUS:
-                    value = (int64_t)(0 - (uint64_t)value);
+                    value = 0 - value;
                     break;
                 case TOKEN_TILDE:
                     value = ~value;
@@ -183,7 +172,7 @@ eval_constant(ast_expr_t *expr, int64_t *out_value)
             return true;
         }
         case EXPR_CONDITIONAL: {
-            int64_t condition;
+            uint64_t condition;
 
             if (!eval_constant(expr->conditional.condition, &condition))
                 return false;
@@ -194,7 +183,7 @@ eval_constant(ast_expr_t *expr, int64_t *out_value)
         }
         case EXPR_BINARY: {
             token_kind op = expr->binary.op.kind;
-            int64_t a, b;
+            uint64_t a, b;
 
             if (!eval_constant(expr->binary.left, &a))
                 return false;
@@ -212,28 +201,19 @@ eval_constant(ast_expr_t *expr, int64_t *out_value)
             if (!eval_constant(expr->binary.right, &b))
                 return false;
 
-            uint64_t ua = (uint64_t)a;
-            uint64_t ub = (uint64_t)b;
+            bool is_signed = type_is_signed(expr->binary.left->ty);
+            int64_t sa = (int64_t)a;
+            int64_t sb = (int64_t)b;
 
             switch (op) {
                 case TOKEN_PLUS:
-                    a = (int64_t)ua + ub;
+                    a = a + b;
                     break;
                 case TOKEN_MINUS:
-                    a = (int64_t)ua - ub;
+                    a = a - b;
                     break;
                 case TOKEN_STAR:
-                    a = (int64_t)ua * ub;
-                    break;
-                case TOKEN_SLASH:
-                    if (b == 0)
-                        return false;
-                    a = (b == -1) ? (int64_t)(0 - ua) : a / b;
-                    break;
-                case TOKEN_PERCENT:
-                    if (b == 0)
-                        return false;
-                    a = (b == -1) ? 0 : a % b;
+                    a = a * b;
                     break;
                 case TOKEN_AND:
                     a = a & b;
@@ -244,31 +224,48 @@ eval_constant(ast_expr_t *expr, int64_t *out_value)
                 case TOKEN_CARET:
                     a = a ^ b;
                     break;
-                case TOKEN_LESS_LESS:
-                case TOKEN_GREATER_GREATER:
-                    if (b < 0 || b >= (int64_t)type_size(expr->ty) * 8)
-                        return false;
-                    a = (op == TOKEN_LESS_LESS)
-                        ? (int64_t)(ua << b)
-                        : a >> b;
-                    break;
                 case TOKEN_EQUAL_EQUAL:
                     a = a == b;
                     break;
                 case TOKEN_BANG_EQUAL:
                     a = a != b;
                     break;
+                case TOKEN_SLASH:
+                    if (b == 0)
+                        return false;
+                    if (!is_signed)
+                        a = a / b;
+                    else
+                        a = sb == -1 ? 0 - a : (uint64_t)(sa / sb);
+                    break;
+                case TOKEN_PERCENT:
+                    if (b == 0)
+                        return false;
+                    if (!is_signed)
+                        a = a % b;
+                    else
+                        a = sb == -1 ? 0 : (uint64_t)(sa % sb);
+                    break;
+                case TOKEN_LESS_LESS:
+                case TOKEN_GREATER_GREATER:
+                    if (b >= type_size(expr->ty) * 8)
+                        return false;
+                    if (op == TOKEN_LESS_LESS)
+                        a = a << b;
+                    else
+                        a = is_signed ? (uint64_t)(sa >> b) : a >> b;
+                    break;
                 case TOKEN_LESS:
-                    a = a < b;
+                    a = is_signed ? sa < sb : a < b;
                     break;
                 case TOKEN_LESS_EQUAL:
-                    a = a <= b;
+                    a = is_signed ? sa <= sb : a <= b;
                     break;
                 case TOKEN_GREATER:
-                    a = a > b;
+                    a = is_signed ? sa > sb : a > b;
                     break;
                 case TOKEN_GREATER_EQUAL:
-                    a = a >= b;
+                    a = is_signed ? sa >= sb : a >= b;
                     break;
                 case TOKEN_AND_AND:
                 case TOKEN_OR_OR:
@@ -276,10 +273,10 @@ eval_constant(ast_expr_t *expr, int64_t *out_value)
                     break;
                 default:
                     return false;
-            }
 
-            *out_value = constant_convert(a, expr->ty);
-            return true;
+                *out_value = constant_convert(a, expr->ty);
+                return true;
+            }
         }
         default:
             return false;
@@ -314,12 +311,7 @@ analyze_expr(ast_expr_t *expr)
         return;
 
     switch (expr->kind) {
-        case EXPR_INT_CONSTANT:
-            expr->ty = type_int();
-            expr->is_lvalue = false;
-            break;
-        case EXPR_LONG_CONSTANT:
-            expr->ty = type_long();
+        case EXPR_CONSTANT:
             expr->is_lvalue = false;
             break;
         case EXPR_IDENTIFIER:

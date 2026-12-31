@@ -210,3 +210,14 @@ type_usual_arithmetic_conversion(type_t *a, type_t *b)
     // Same size difrent signness
     return type_is_signed(a) ? b : a;
 }
+
+uint64_t constant_convert(uint64_t value, const type_t *to)
+{
+    if (type_size(to) == 4) {
+        return type_is_signed(to) ?
+            (uint64_t)(int64_t)(int32_t)value :
+            (uint64_t)(uint32_t)value;
+    }
+
+    return value;
+}

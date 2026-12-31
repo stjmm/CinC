@@ -260,8 +260,7 @@ static ir_value_t
 emit_expr(ast_expr_t *expr)
 {
     switch (expr->kind) {
-        case EXPR_INT_CONSTANT:
-        case EXPR_LONG_CONSTANT:
+        case EXPR_CONSTANT:
             return value_constant(expr->constant_value, expr->ty);
         case EXPR_IDENTIFIER:
             return value_object(expr->ty, expr->identifier.sym);

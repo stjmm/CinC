@@ -217,22 +217,29 @@ constant(void)
 {
     token_t tok = parser.previous;
 
-    errno = 0;
-    char *end = nullptr;
-    uint64_t value = strtoll(tok.start, &end, 10);
+    bool is_unsigned = tok.kind == TOKEN_UINT_CONSTANT ||
+        tok.kind == TOKEN_ULONG_CONSTANT;
+    bool is_long = tok.kind == TOKEN_LONG_CONSTANT ||
+        tok.kind == TOKEN_ULONG_CONSTANT;
 
-    if (errno == ERANGE || value > INT64_MAX) {
-        error(&tok, "Literal is too large to represent as int or long");
-        value = INT64_MAX;
+    errno = 0;
+    uint64_t value = strtoull(tok.start, nullptr, 10);
+
+    if (errno == ERANGE) {
+        error(&tok, "Integer constant too large");
+    } else if (!is_unsigned && value > INT64_MAX) {
+        error(&tok, "Integer constant is too large for 'long'");
     }
 
-    expr_kind kind =
-        (tok.kind == TOKEN_INT_CONSTANT && value <= INT32_MAX)
-            ? EXPR_INT_CONSTANT
-            : EXPR_LONG_CONSTANT;
+    type_t *ty;
+    if (is_unsigned)
+        ty = (!is_long && value <= UINT32_MAX) ? type_uint() : type_ulong();
+    else
+        ty = (!is_long && value <= UINT32_MAX) ? type_int() : type_long();
 
-    ast_expr_t *expr = ast_expr_new(kind, tok);
+    ast_expr_t *expr = ast_expr_new(EXPR_CONSTANT, tok);
     expr->constant_value = value;
+    expr->ty = ty;
     return expr;
 }
 
@@ -440,6 +447,8 @@ static const parse_rule_t parse_rules[] = {
     [TOKEN_IDENTIFIER]    = {identifier, nullptr, PREC_NONE},
     [TOKEN_INT_CONSTANT]  = {constant, nullptr, PREC_NONE},
     [TOKEN_LONG_CONSTANT] = {constant, nullptr, PREC_NONE},
+    [TOKEN_UINT_CONSTANT]  = {constant, nullptr, PREC_NONE},
+    [TOKEN_ULONG_CONSTANT] = {constant, nullptr, PREC_NONE},
 
     [TOKEN_INT]           = {nullptr, nullptr, PREC_NONE},
     [TOKEN_LONG]          = {nullptr, nullptr, PREC_NONE},

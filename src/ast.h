@@ -221,7 +221,7 @@ struct ast_stmt_t {
             ast_stmt_t *stmt;
 
             /* Sema filled */
-            int64_t value;
+            uint64_t value;
             ast_stmt_t *next_case;
         } case_stmt;
 
