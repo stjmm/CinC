@@ -273,10 +273,10 @@ static bool eval_constant(ast_expr_t *expr, uint64_t *out_value)
                     break;
                 default:
                     return false;
-
-                *out_value = constant_convert(a, expr->ty);
-                return true;
             }
+
+            *out_value = constant_convert(a, expr->ty);
+            return true;
         }
         default:
             return false;
@@ -645,7 +645,7 @@ analyze_stmt(ast_stmt_t *stmt)
                 convert_to_type(&stmt->case_stmt.expr,
                         sw->switch_stmt.condition->ty);
 
-                int64_t value;
+                uint64_t value;
                 if (!eval_constant(stmt->case_stmt.expr, &value)) {
                     error(&stmt->tok, "Case value must be constan");
                 } else {
@@ -1017,7 +1017,7 @@ analyze_object_initializer(ast_decl_t *decl)
     if (decl->sd != STORAGE_DURATION_STATIC)
         return;
 
-    int64_t value;
+    uint64_t value;
     if (!eval_constant(decl->object.init, &value)) {
         error(&decl->object.init->tok,
                 "Initializer with static storage must be a constant");

@@ -213,11 +213,16 @@ type_usual_arithmetic_conversion(type_t *a, type_t *b)
 
 uint64_t constant_convert(uint64_t value, const type_t *to)
 {
-    if (type_size(to) == 4) {
-        return type_is_signed(to) ?
-            (uint64_t)(int64_t)(int32_t)value :
-            (uint64_t)(uint32_t)value;
-    }
+    bool is_signed = type_is_signed(to);
 
-    return value;
+    switch (type_size(to)) {
+        case 1:
+            return is_signed ? (uint64_t)(int8_t)value : (uint8_t)value;
+        case 2:
+            return is_signed ? (uint64_t)(int16_t)value : (uint16_t)value;
+        case 4:
+            return is_signed ? (uint64_t)(int32_t)value : (uint32_t)value;
+        default:
+            return value;
+    }
 }

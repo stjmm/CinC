@@ -99,7 +99,7 @@ operand_reg(asm_reg reg)
 }
 
 static asm_operand_t
-operand_imm(int64_t imm)
+operand_imm(uint64_t imm)
 {
     return (asm_operand_t){
         .kind = OPERAND_IMM,

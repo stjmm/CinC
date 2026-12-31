@@ -22,7 +22,7 @@ value_none(void)
 }
 
 static ir_value_t
-value_constant(int64_t value, type_t *ty)
+value_constant(uint64_t value, type_t *ty)
 {
     return (ir_value_t){
         .kind = IR_VALUE_CONSTANT,
@@ -228,11 +228,26 @@ emit_call(symbol_t *callee, vector args, ir_value_t dst)
 }
 
 static void
-emit_cast(ir_value_t src, ir_value_t dst)
+emit_cast(ir_value_t src, ir_value_t dst, ir_cast_op op)
 {
     ir_instr_t *instr = instr_new(IR_INSTR_CAST);
     instr->cast.src = src;
     instr->cast.dst = dst;
+    instr->cast.op = op;
+}
+
+static ir_cast_op
+classify_cast(const type_t *from, const type_t *to)
+{
+    int fs = type_size(from);
+    int ts = type_size(to);
+
+    if (ts < fs)
+        return IR_CAST_TRUNC;
+    if (ts > fs)
+        return type_is_signed(from) ? IR_CAST_SEXT : IR_CAST_ZEXT;
+
+    return IR_CAST_NOP;
 }
 
 /* Returns value converted to ty, emitting cast only when needed */
@@ -243,16 +258,19 @@ emit_convert(ir_value_t value, type_t *ty)
         return value;
 
     // Constant converted here instead of runtime
-    if (value.kind == IR_VALUE_CONSTANT) {
-        int64_t converted = type_is_int(ty)
-            ? (int32_t)value.constant
-            : value.constant;
+    if (value.kind == IR_VALUE_CONSTANT)
+        return value_constant(constant_convert(value.constant, ty), ty);
 
-        return value_constant(converted, ty);
+    ir_cast_op op = classify_cast(value.ty, ty);
+
+    // Same bits, new signdness
+    if (op == IR_CAST_NOP) {
+        value.ty = ty;
+        return value;
     }
 
     ir_value_t dst = value_temp(ty);
-    emit_cast(value, dst);
+    emit_cast(value, dst, op);
     return dst;
 }
 

@@ -92,7 +92,7 @@ typedef struct {
     asm_operand_kind kind;
 
     union {
-        int64_t imm;
+        uint64_t imm;
         asm_reg reg;
         uint32_t pseudo; // IR pseudo id
         int32_t stack;   // Offset from %rbp
